@@ -178,7 +178,7 @@ python3 build_app.py
 | Output | Contents |
 |---|---|
 | `index.html` | The app (from `app_template.html`), with all book data embedded |
-| `audio/ur/`, `audio/en/`, `audio/<book>/ur/` | One MP3 per spoken block, named by page |
+| `audio/ur/`, `audio/en/`, `audio/<book>/ur/` | One file per spoken block, named by page: 32 kbps mono AAC (`.m4a`, made with macOS `afconvert` and cached in `cache/site_audio_32k/`), so that every book fits within the 1 GB GitHub Pages limit. Without `afconvert` the MP3s are copied as they are |
 | `images/`, `images/<book>/` | The page scans |
 | `site_chapters/` (beside `site/`) | One audio file per chapter and language, for download: 48 kbps mono AAC (`.m4a`, made with macOS `afconvert`). These are **not** part of the site: they are uploaded as assets of the GitHub Release `chapters`, and the app links to them there, which keeps the site under the 1 GB GitHub Pages limit |
 | `manifest.webmanifest`, `icons/`, `sw.js` | Lets the app be installed on a phone and work offline for pages already played |

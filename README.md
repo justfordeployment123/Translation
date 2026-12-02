@@ -8,7 +8,7 @@ This project turns scanned Islamic books (Quranic Arabic with Urdu text) into an
 |---|---|---|
 | *Zindagi Aur Waqt* (Life and Time) | 13–178 | Urdu and English |
 | *Shab o Roz ke Masnoon Amaal* (Sunnahs of Day and Night) | 17–170 | Urdu |
-| *100 Haraam Karobaar aur Tijarti Mamlaat* (100 Forbidden Trades and Business Dealings) | 17–564 | Urdu and English text in the app; audio not yet recorded |
+| *100 Haraam Karobaar aur Tijarti Mamlaat* (100 Forbidden Trades and Business Dealings) | 17–564 | Urdu and English |
 | *Salaf-e-Saliheen ke Aqaid o Nazariyat* (The Beliefs and Doctrines of the Righteous Predecessors) | 10–196 | Urdu and English (the source PDF stops at page 196) |
 
 The full step-by-step process, with every rule and command, is in **[PIPELINE.md](PIPELINE.md)**. This page is the overview.
@@ -30,7 +30,7 @@ scanned PDF → page images → hand transcription → Quran/hadith filled from 
 
 ## Requirements
 
-- Python 3 (standard library only; Pillow is needed only to regenerate the app icons)
+- Python 3 (standard library only; Pillow is needed only to regenerate the app icons; `fix_names.py` needs numpy and lameenc in `.venv`)
 - An ElevenLabs API key with text-to-speech access (only for recording)
 - `pdftoppm` (poppler) to turn PDF pages into images
 - macOS `afconvert` to make the smaller chapter downloads (optional; without it they stay MP3)
@@ -67,6 +67,8 @@ Each book has its own recording tag (`george` and `en` for *Zindagi Aur Waqt*, `
 | `check_pages.py` | Reports text that would be read wrongly, before any credits are spent |
 | `build_english.py` | Builds English page files from `en_src/` |
 | `make_sample.py` | Records a page with ElevenLabs and makes word timings |
+| `record_book.py` | Records a range of pages, skipping finished ones and stopping at the first error |
+| `fix_names.py` | Makes every dialogue line say the speaker's name, then a short pause (needs `.venv` with numpy and lameenc) |
 | `build_app.py`, `app_template.html`, `app_assets/` | Builds the app (installable, works offline for played pages) |
 | `find_voices.py` | Lists ElevenLabs voices for a language |
 | `export_site.py`, `player_template.html`, `website_template.html`, `deploy.sh`, `pages/` | Earlier single-page player and website, kept for reference |

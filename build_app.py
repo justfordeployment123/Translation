@@ -101,21 +101,33 @@ BOOKS = [
         "publisher": "مکتبہ بیت السلام", "en_publisher": "Maktaba Bait-us-Salam",
         "blurb": "خرید و فروخت اور کاروبار کی سو حرام صورتیں، بازاروں کے دوروں کی صورت میں، قرآن و حدیث کے دلائل کے ساتھ۔",
         "en_blurb": "A hundred forbidden ways of buying, selling and doing business, told as tours of the markets, with their proofs from the Quran and the hadith.",
-        # text only for now: the pages come from the page files, with no recordings yet
-        "_text_only": True, "_editions": {"ur": None, "en": None}, "_pages": (17, 564), "_prefix": "haraam-karobaar/",
+        # being recorded: recorded pages play, the pages after them are shown as text until they are recorded
+        "_editions": {"ur": "hk", "en": "hken"}, "_text_rest": True, "_pages": (17, 564), "_prefix": "haraam-karobaar/",
         "_scans": "books/haraam-karobaar/scans/page_{n:03d}.jpg",
+        "_toc": "headings",
+        # chapter downloads: the opening pages, then one file per tour
+        "_parts": {
+            17: {"ur": "عرضِ ناشر اور مقدمہ", "en": "Publisher's Note and Introduction"},
+            31: {"ur": "پہلا دورہ", "en": "The First Tour"},
+            133: {"ur": "دوسرا دورہ", "en": "The Second Tour"},
+            219: {"ur": "تیسرا دورہ", "en": "The Third Tour"},
+            301: {"ur": "چوتھا دورہ", "en": "The Fourth Tour"},
+            403: {"ur": "پانچواں دورہ", "en": "The Fifth Tour"},
+            499: {"ur": "چھٹا دورہ", "en": "The Sixth Tour"},
+        },
     },
 ]
 TOC_WORDS = ("باب", "مقدمہ", "تمہید", "Chapter", "Introduction", "Preface")
 
 
 SOURCES = {}  # site audio path -> the recorded MP3 it was made from (chapter downloads join the MP3s)
-CACHE = ROOT / "cache" / "site_audio"
+BITRATE = 32000  # GitHub Pages serves at most 1 GB; at 32 kbps every book recorded so far fits with room to spare
+CACHE = ROOT / "cache" / f"site_audio_{BITRATE // 1000}k"
 
 
 def site_audio(site, source, dest):
-    """Copy one recorded segment into the site as 48 kbps mono AAC (.m4a): about 40% of the MP3's size, the
-    same length to the sample, so the word timings still fit. Converted files are cached, so a rebuild only
+    """Copy one recorded segment into the site as 32 kbps mono AAC (.m4a): about a quarter of the MP3's size,
+    the same length to the sample, so the word timings still fit. Converted files are cached, so a rebuild only
     converts new recordings. Without afconvert the MP3 is copied as it is."""
     if not shutil.which("afconvert"):
         (site / dest).parent.mkdir(parents=True, exist_ok=True)
@@ -125,38 +137,47 @@ def site_audio(site, source, dest):
     cached = CACHE / dest
     if not cached.exists() or cached.stat().st_mtime < source.stat().st_mtime:
         cached.parent.mkdir(parents=True, exist_ok=True)
-        subprocess.run(["afconvert", str(source), "-o", str(cached), "-f", "m4af", "-d", "aac", "-b", "48000", "-c", "1"], check=True)
+        subprocess.run(["afconvert", str(source), "-o", str(cached), "-f", "m4af", "-d", "aac", "-b", str(BITRATE), "-c", "1"], check=True)
     (site / dest).parent.mkdir(parents=True, exist_ok=True)
     shutil.copy(cached, site / dest)
     return dest
+
+
+def text_page(site, book, lang, pg, index):
+    """The segments (text, no audio) and page entry of one page that is not recorded, from its page file."""
+    from preprocess import preprocess
+    from make_sample import TAGS
+    segments = []
+    for tag, raw in pg[lang]:
+        tlang, style = TAGS[tag]
+        if style == "ref":
+            seg = {"lang": tlang, "text": " ".join(raw.split()), "style": "ref", **({"fn": 1} if tag in ("fn", "fen") else {})}
+        else:
+            text = preprocess(raw, tlang)
+            seg = {"lang": tlang, "text": text, **({"style": style} if style else {}), "words": [{"w": w, "s": 0, "e": 0} for w in text.split()]}
+        segments.append({**seg, "page": index})
+    n = pg["n"]
+    scan = ROOT / book["_scans"].format(n=n)
+    image = ""
+    if scan.exists():
+        image = f"images/{book['_prefix']}page_{n:03d}{scan.suffix}"
+        if not (site / image).exists():
+            (site / image).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(scan, site / image)
+    return segments, {"number": n, "image": image}
 
 
 def text_edition(site, book, lang):
     """Pages and segments of a book that is not recorded yet, read from its page files: the text is shown as it
     will be spoken, with no audio, and the contents come from its chapter headings."""
     import preview_book
-    from preprocess import preprocess
-    from make_sample import TAGS
     pages, segments = [], []
     first, last = book["_pages"]
     data = [pg for pg in preview_book.pages(book["id"]) if first <= pg["n"] <= last]
     for pg in data:
-        n, index = pg["n"], len(pages)
-        for tag, raw in pg[lang]:
-            tlang, style = TAGS[tag]
-            if style == "ref":
-                seg = {"lang": tlang, "text": " ".join(raw.split()), "style": "ref", **({"fn": 1} if tag in ("fn", "fen") else {})}
-            else:
-                text = preprocess(raw, tlang)
-                seg = {"lang": tlang, "text": text, **({"style": style} if style else {}), "words": [{"w": w, "s": 0, "e": 0} for w in text.split()]}
-            segments.append({**seg, "page": index})
-        scan = ROOT / book["_scans"].format(n=n)
-        image = ""
-        if scan.exists():
-            image = f"images/{book['_prefix']}page_{n:03d}{scan.suffix}"
-            (site / image).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy(scan, site / image)
-        pages.append({"number": n, "image": image})
+        page_segments, page = text_page(site, book, lang, pg, len(pages))
+        segments += page_segments
+        pages.append(page)
     if not any(pg[lang] for pg in data):
         return None
     toc = [{"label": t[lang] or t["ur"], "page": t["i"]} for t in preview_book.toc(data)]
@@ -170,9 +191,17 @@ def load_edition(site, book, lang, suffix):
     pages, segments = [], []
     prefix = book["_prefix"]
     first, last = book["_pages"]
+    texts = {}
+    if book.get("_text_rest"):  # a book still being recorded: pages without recordings are shown as text
+        import preview_book
+        texts = {pg["n"]: pg for pg in preview_book.pages(book["id"]) if pg[lang]}
     for n in range(first, last + 1):
         folder = ROOT / "out" / f"page_{n:03d}_{suffix}"
         if not (folder / "sync.json").exists():
+            if n in texts:
+                page_segments, page = text_page(site, book, lang, texts[n], len(pages))
+                segments += page_segments
+                pages.append(page)
             continue
         sync = json.loads((folder / "sync.json").read_text(encoding="utf-8"))
         index = len(pages)
@@ -199,7 +228,12 @@ def load_edition(site, book, lang, suffix):
     if not pages:
         return None
     toc = []
-    if "_toc" in book:  # the book's own list of sections
+    if book.get("_toc") == "headings":  # every heading preview_book takes for a section, as for a text-only book
+        import preview_book
+        numbers = [pg["number"] for pg in pages]
+        data = [pg for pg in preview_book.pages(book["id"]) if pg["n"] in numbers]
+        toc = [{"label": t[lang] or t["ur"], "page": numbers.index(data[t["i"]]["n"])} for t in preview_book.toc(data)]
+    elif "_toc" in book:  # the book's own list of sections
         for number, label in book["_toc"].items():
             index = next((k for k, pg in enumerate(pages) if pg["number"] == number), None)
             if index is not None:  # sections not recorded yet are left out
@@ -226,6 +260,7 @@ def chapter_mp3s(site, chapters, book, lang, edition, url):
         starts = {numbers.index(k): v[lang] if isinstance(v, dict) else v for k, v in book["_parts"].items() if k in numbers}
     else:
         starts = {t["page"]: t["label"].split(":")[0] for t in edition["toc"] if t["label"].startswith(CHAPTER[lang])}
+    voiced = {seg["page"] for seg in edition["segments"] if "audio" in seg}
     parts = []
     for seg in edition["segments"]:
         if seg["page"] in starts and (not parts or parts[-1]["start"] != seg["page"]):
@@ -234,6 +269,9 @@ def chapter_mp3s(site, chapters, book, lang, edition, url):
             parts.append({"label": INTRO[lang], "start": seg["page"], "audio": []})
         if "audio" in seg:
             parts[-1]["audio"].append(seg["audio"])
+    # a chapter is offered once all its pages are recorded
+    ends = [p["start"] for p in parts[1:]] + [len(edition["pages"])]
+    parts = [p for p, end in zip(parts, ends) if all(k in voiced for k in range(p["start"], end))]
     links = []
     for n, part in enumerate(parts, 1):
         joined = chapters / f"{book['id']}_{lang}_part_{n:02d}.mp3"

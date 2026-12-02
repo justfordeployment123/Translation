@@ -22,3 +22,6 @@ audio_review/
 # local text previews (preview_book.py)
 preview/
 noor-library-source.zip
+
+# local Python environment (lameenc for fix_names.py)
+.venv/

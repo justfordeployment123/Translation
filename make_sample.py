@@ -80,7 +80,7 @@ def synthesize(text, lang, voice_id, api_key, model, voice_settings=None):
     body = {"text": text, "model_id": model, "language_code": lang}
     if voice_settings:
         body["voice_settings"] = voice_settings
-    network_errors = 0
+    network_errors = empty_tries = 0
     while True:
         req = urllib.request.Request(
             API_URL.format(voice_id=voice_id),
@@ -90,7 +90,16 @@ def synthesize(text, lang, voice_id, api_key, model, voice_settings=None):
         try:
             with urllib.request.urlopen(req, timeout=180) as resp:
                 data = json.load(resp)
-            return base64.b64decode(data["audio_base64"]), data["alignment"]
+            audio = base64.b64decode(data["audio_base64"])
+            # eleven_v3 sometimes returns no speech, mostly for a text wholly in brackets («(...)», read as a
+            # stage direction): try again, then without the brackets
+            if len(audio) * 8 / 128_000 < 0.1 * len(text.split()) and empty_tries < 2:
+                empty_tries += 1
+                print(f"  almost no audio came back; trying again{' without the brackets' if empty_tries == 2 else ''}")
+                if empty_tries == 2:
+                    body["text"] = text.replace("(", "").replace(")", "")
+                continue
+            return audio, data["alignment"]
         except urllib.error.HTTPError as e:
             detail = e.read().decode("utf-8", "replace")
             # some models reject language_code; retry once letting the model detect the language
@@ -241,8 +250,14 @@ def main():
             words = json.loads(cache.read_text(encoding="utf-8"))["words"]
         else:
             print(f"Generating segment {i}/{len(spoken)} ({s['lang']})...")
-            mp3, alignment = synthesize(s["text"], s["lang"], voice, api_key, args.model, settings)
+            # eleven_v3 takes words in round brackets for stage directions and acts them instead of reading
+            # them («(غصے میں بولے)» comes out as a tone of voice), so they are sent without the brackets
+            spoken_text = s["text"].replace("(", "").replace(")", "") if s["lang"] != "ar" else s["text"]
+            mp3, alignment = synthesize(spoken_text, s["lang"], voice, api_key, args.model, settings)
             words = words_from_alignment(alignment)
+            printed = s["text"].split()
+            if spoken_text != s["text"] and len(printed) == len(words):  # show the words as printed, brackets and all
+                words = [{**w, "w": p} for w, p in zip(words, printed)]
             (out / name).write_bytes(mp3)
             cache.write_text(json.dumps({"key": key, "words": words}, ensure_ascii=False), encoding="utf-8")
         words, spread = spread_collapsed(words, mp3_seconds(out / name))
